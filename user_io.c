@@ -54,6 +54,8 @@ static char umounted; // 1st image is file or direct SD?
 static char raw_sd_used; // the core has accessed the raw SD card (no image in slot 0) since it was loaded
 static char cache_buffer[1024];
 static uint8_t buffer_drive_index = 0;
+#define SD_TRIES 3
+
 static uint32_t buffer_lba = 0xffffffff;
 
 extern char s[FF_LFN_BUF + 1];
@@ -1314,15 +1316,22 @@ static bool user_io_read_sd(uint8_t drive_index, uint8_t *buffer, uint8_t buffer
 		if(sd_image[sd_index(drive_index)].valid) {
 			UINT br, btr;
 			if( (f_size(&sd_image[sd_index(drive_index)].file) >> (9+blksz)) >= lba ) {
-				IDXSeek(&sd_image[sd_index(drive_index)], lba<<blksz);
 				btr = blockstoread << (9+blksz);
-				res = f_read(&sd_image[sd_index(drive_index)].file, buffer, btr, &br);
+				for (uint8_t tries = 0; tries < SD_TRIES; tries++) {
+					// FatFs does not use the file any more after an error
+					sd_image[sd_index(drive_index)].file.err = 0;
+					res = IDXSeek(&sd_image[sd_index(drive_index)], lba<<blksz);
+					if (res == FR_OK) res = f_read(&sd_image[sd_index(drive_index)].file, buffer, btr, &br);
+					if (res == FR_OK) break;
+					iprintf("Error %d reading the image %d (lba: %lu)\n", res, drive_index, (unsigned long)lba);
+				}
 				//pad partial reads with 0
 				if (res == FR_OK && br < btr) {
 					memset(buffer + br, 0, btr-br);
 					iprintf("Reading beyond file end (lba: %d - %d bytes)\n", lba, btr-br);
 				}
-				retval = true;
+				if (res != FR_OK) memset(buffer, 0, btr);
+				retval = (res == FR_OK);
 			}
 		} else if (!drive_index && !umounted) {
 			raw_sd_used = 1;
@@ -1711,8 +1720,13 @@ void user_io_poll() {
 								FSIZE_t write_max = fs - write_start;
 								if (btw > write_max) iprintf("Write truncated to %llu bytes\n", write_max);
 								btw = MIN(write_max, btw);
-								IDXSeek(&sd_image[sd_index(drive_index)], lba<<blksz);
-								f_write(&sd_image[sd_index(drive_index)].file, sector_buffer, btw, &bw);
+								for (uint8_t tries = 0; tries < SD_TRIES; tries++) {
+									sd_image[sd_index(drive_index)].file.err = 0;
+									FRESULT res = IDXSeek(&sd_image[sd_index(drive_index)], lba<<blksz);
+									if (res == FR_OK) res = f_write(&sd_image[sd_index(drive_index)].file, sector_buffer, btw, &bw);
+									if (res == FR_OK) break;
+									iprintf("Error %d writing the image %d (lba: %lu)\n", res, drive_index, (unsigned long)lba);
+								}
 							}
 						} else if (!drive_index && !umounted) {
 							raw_sd_used = 1;
@@ -1746,10 +1760,10 @@ void user_io_poll() {
 #endif
 					if (blocks == 1) {
 						if(buffer_lba != lba) {
-							user_io_read_sd(drive_index, cache_buffer, sizeof(cache_buffer)/512, lba, 1, blksz, false);
-							buffer_lba = lba;
+							// what could not be read is sent, but it does not stay in the cache
+							buffer_lba = user_io_read_sd(drive_index, cache_buffer, sizeof(cache_buffer)/512, lba, 1, blksz, false) ? lba : 0xffffffff;
 						}
-						if(buffer_lba == lba) {
+						{
 							// hexdump(cache_buffer, 512<<blksz, 0);
 							user_io_sd_ack(drive_index);
 							// data is now stored in buffer. send it to fpga
@@ -1764,6 +1778,8 @@ void user_io_poll() {
 						// for the next request already
 						if (user_io_read_sd(drive_index, cache_buffer, sizeof(cache_buffer)/512, lba+1, 1, blksz, false))
 							buffer_lba = lba + 1;
+						else
+							buffer_lba = 0xffffffff;
 						buffer_drive_index = drive_index;
 					} else { // blocks > 1
 						user_io_sd_ack(drive_index);
