@@ -52,9 +52,9 @@ typedef struct {
 } drive_t;
 
 static const cbmdos_io_t *io;
-static drive_t drives[CBMDOS_DRIVES];
+static drive_t *drives;         // allocated when a core needs the drives
 
-static uint8_t sector[256];     // last sector read
+static uint8_t *sector;         // last sector read
 static uint32_t sector_offset;
 static uint8_t sector_drive;
 
@@ -64,7 +64,7 @@ static bool opening;
 static uint8_t input[INPUT_LEN];
 static uint8_t input_len;
 
-static uint8_t history[256];    // last bytes sent to the core
+static uint8_t *history;        // last 256 bytes sent to the core
 static uint16_t sent;
 static uint16_t taken;
 static uint8_t credit;
@@ -235,7 +235,7 @@ static void dir_line(uint8_t drive) {
     bool d81 = d->type == IMG_D81;
     const uint8_t *name = &sector[d81 ? 0x04 : 0x90];
     const uint8_t *id = &sector[d81 ? 0x16 : 0xa2];
-    if (!read_sector(drive, d81 ? 40 : 18, 0)) memset(sector, ' ', sizeof(sector)), sector_drive = 0xff;
+    if (!read_sector(drive, d81 ? 40 : 18, 0)) memset(sector, ' ', 256), sector_drive = 0xff;
     line_start(0);
     memmove(&dir.line[2], dir.line, 4);
     dir.line[0] = 0x01;         // load address
@@ -1677,15 +1677,22 @@ void cbmdos_poll(void) {
   }
 }
 
-void cbmdos_init(const cbmdos_io_t *functions) {
+bool cbmdos_init(const cbmdos_io_t *functions) {
+  if (!drives) {
+    drives = malloc(sizeof(drive_t) * CBMDOS_DRIVES + 512);
+    if (!drives) return false;
+    sector = (uint8_t *)(drives + CBMDOS_DRIVES);
+    history = sector + 256;
+  }
   io = functions;
-  memset(drives, 0, sizeof(drives));
+  memset(drives, 0, sizeof(drive_t) * CBMDOS_DRIVES);
   sector_drive = 0xff;
   memset(&burst, 0, sizeof(burst));
   opening = false;
   input_len = 0;
   credit = 0;
   sent = 0;
+  return true;
 }
 
 void cbmdos_mount(uint8_t drive, uint32_t size, bool writable) {

@@ -40,7 +40,7 @@ typedef struct {
   void (*send)(const uint8_t *data, uint16_t len);
 } cbmdos_io_t;
 
-void cbmdos_init(const cbmdos_io_t *io);
+bool cbmdos_init(const cbmdos_io_t *io); // false if there is no memory
 void cbmdos_mount(uint8_t drive, uint32_t size, bool writable); // size 0 to unmount
 void cbmdos_message(uint8_t type, uint8_t value);
 void cbmdos_poll(void);                          // after the messages available

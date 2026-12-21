@@ -30,6 +30,7 @@ static uint8_t queue_wr, queue_rd;
 static uint8_t unsaved;         // drives with data that can be in memory only
 static unsigned long save_timer;
 
+static bool enabled;
 static bool led_on;
 static unsigned long led_timer;
 
@@ -79,8 +80,8 @@ void iec_init() {
   memset(mounted, 0, sizeof(mounted));
   led_on = false;
   unsaved = 0;
-  cbmdos_init(&iec_io);
-  iprintf("IEC drives enabled\n");
+  enabled = cbmdos_init(&iec_io);
+  iprintf("IEC drives %s\n", enabled ? "enabled" : "disabled, no memory");
 }
 
 static void iec_check_images() {
@@ -114,6 +115,8 @@ static void iec_led(bool active) {
 
 void iec_poll() {
   bool active = false;
+
+  if (!enabled) return;
 
   iec_check_images();
   while ((uint8_t)(queue_wr - queue_rd) >= 2) {
