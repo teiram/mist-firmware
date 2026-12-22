@@ -222,10 +222,12 @@ char user_io_create_config_name(char *s, const char *ext, char flags) {
 
 // directory of the core (.rbf or .arc) in use, "/" if it is the root
 static char core_dir[FF_LFN_BUF + 1] = "/";
+static char core_dir_from_ini; // set with CORE_DIR in mist.ini
 
 void user_io_set_core_dir(const char *dir) {
 	strncpy(core_dir, dir, sizeof(core_dir));
 	core_dir[sizeof(core_dir)-1] = 0;
+	core_dir_from_ini = 0;
 	iprintf("Core directory: %s\n", core_dir);
 }
 
@@ -419,6 +421,28 @@ static char enter_dir(const char *dir) {
 void user_io_core_dir_from_name(void) {
 	if (core_type == CORE_TYPE_8BIT && !user_io_create_config_name(s, 0, CONFIG_ROOT) && enter_dir(s))
 		user_io_set_core_dir(s);
+}
+
+// Use CORE_DIR of mist.ini, if it exists, as the directory of the core
+void user_io_core_dir_from_ini(void) {
+	if (core_type != CORE_TYPE_8BIT) return;
+
+	strcpy(s, "/");
+	strcat(s, mist_ini_core_dir());
+	if (!s[1]) return;
+
+	// the slashes at the start and at the end are optional
+	char *dir = (s[1] == '/') ? s+1 : s;
+	int len = strlen(dir);
+	while (len > 1 && dir[len-1] == '/') dir[--len] = 0;
+
+	if (enter_dir(dir) || !dir[1]) {
+		user_io_set_core_dir(dir);
+		core_dir_from_ini = 1;
+	} else {
+		iprintf("CORE_DIR %s not found\n", dir);
+		enter_dir(core_dir);
+	}
 }
 
 // Mount <core>.VHD or, without it, <core>.HD0-3. Returns 1 if there was any of them.
@@ -2877,7 +2901,8 @@ unsigned char user_io_ext_idx(const char *name, const char* ext) {
 }
 
 // Directory where the file selector starts: DIR= of the .arc file, or the directory of the
-// core. /<core name> is used if the core is in the root, or before it with CORE_NAME_DIR=1.
+// core. /<core name> is used if the core is in the root, or before it with CORE_NAME_DIR=1,
+// but not with CORE_DIR.
 void user_io_change_into_core_dir(void) {
 
 	if (arc_get_dirname()[0]) {
@@ -2886,7 +2911,7 @@ void user_io_change_into_core_dir(void) {
 		enter_dir(s);
 		return;
 	}
-	if ((mist_cfg.core_name_dir || core_dir_is_root()) &&
+	if (!core_dir_from_ini && (mist_cfg.core_name_dir || core_dir_is_root()) &&
 	    !user_io_create_config_name(s, 0, CONFIG_ROOT) && enter_dir(s)) return;
 	enter_dir(core_dir);
 }

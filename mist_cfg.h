@@ -57,6 +57,7 @@ typedef struct {
 
 //// functions ////
 void mist_ini_parse();
+const char *mist_ini_core_dir();
 
 
 //// global variables ////
