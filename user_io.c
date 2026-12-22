@@ -5,13 +5,13 @@
 #include "hardware.h"
 #include "osd.h"
 #include "state.h"
-#include "state.h"
 #include "user_io.h"
 #include "data_io.h"
 #include "archie.h"
 #include "pcecd.h"
 #include "neocd.h"
 #include "megacd.h"
+#include "p3do.h"
 #ifdef HAVE_SATURN
 #include "saturn.h"
 #endif
@@ -131,7 +131,7 @@ static uint32_t autofire_mask;
 static char autofire_joy;
 
 // ATA drives
-hardfileTYPE  hardfiles[4];
+hardfileTYPE  hardfiles[HARDFILES];
 
 static uint8_t i2c_flags;
 
@@ -855,6 +855,11 @@ char user_io_cue_mount(const unsigned char *name, unsigned char index) {
 	if((core_type == CORE_TYPE_8BIT) && (core_features & FEAT_MEGACD))
 		megacd_image_selected((name && toc.valid) ? (const char*)name : NULL);
 #endif
+#ifdef HAVE_3DO
+	// 3DO: disc info to the core, core reset around the disc change
+	if((core_type == CORE_TYPE_8BIT) && (core_features & FEAT_3DO))
+		p3do_image_selected((name && toc.valid) ? (const char*)name : NULL);
+#endif
 	return res;
 }
 
@@ -986,7 +991,7 @@ char *user_io_8bit_get_string(unsigned char index) {
 
 	//  iprintf("String: ");
 
-	while ((i != 0) && (i!=0xff) && (j<sizeof(buffer))) {
+	while ((i != 0) && (i!=0xff) && (j<sizeof(buffer)-1)) {
 		if(i == ';') {
 			if((lidx & 0x03) == 0 && (lidx >> 2) < CONF_TBL_MAX) {
 				conf_idx[lidx >> 2] = arc ? 0 : lastpos;
@@ -1003,7 +1008,7 @@ char *user_io_8bit_get_string(unsigned char index) {
 				arc = 1;
 			} else {
 				if(lidx == index) {
-					buffer[j++] = 0;
+					buffer[j] = 0;
 					break;
 				}
 				lidx++;
@@ -1630,6 +1635,10 @@ void user_io_poll() {
 	if((core_type == CORE_TYPE_8BIT) && (core_features & FEAT_SATURN))
 		saturn_poll();
 #endif
+#ifdef HAVE_3DO
+	if((core_type == CORE_TYPE_8BIT) && (core_features & FEAT_3DO))
+		p3do_poll();
+#endif
 #ifdef HAVE_MEGACD
 	if((core_type == CORE_TYPE_8BIT) && (core_features & FEAT_MEGACD))
 		megacd_poll();
@@ -1716,7 +1725,7 @@ void user_io_poll() {
 							FSIZE_t fs = f_size(&sd_image[sd_index(drive_index)].file);
 							if( (fs >> (9+blksz)) >= lba ) {
 								UINT btw = blockstowrite << (9+blksz);
-								FSIZE_t write_start = lba << (9+blksz);
+								FSIZE_t write_start = (FSIZE_t)lba << (9+blksz);
 								FSIZE_t write_max = fs - write_start;
 								if (btw > write_max) iprintf("Write truncated to %llu bytes\n", write_max);
 								btw = MIN(write_max, btw);
@@ -1814,10 +1823,10 @@ void user_io_poll() {
 					// ------ X axis -----------
 					// store sign bit in first byte
 					ps2_mouse[0] |= (mouse_pos[idx][X] < 0)?0x10:0x00;
-					if(mouse_pos[idx][X] < -255) {
+					if(mouse_pos[idx][X] < -256) {
 						// min possible value + overflow flag
 						ps2_mouse[0] |= 0x40;
-						ps2_mouse[1] = -128;
+						ps2_mouse[1] = 0;
 					} else if(mouse_pos[idx][X] > 255) {
 						// max possible value + overflow flag
 						ps2_mouse[0] |= 0x40;
@@ -1828,10 +1837,10 @@ void user_io_poll() {
 					// ------ Y axis -----------
 					// store sign bit in first byte
 					ps2_mouse[0] |= (mouse_pos[idx][Y] < 0)?0x20:0x00;
-					if(mouse_pos[idx][Y] < -255) {
+					if(mouse_pos[idx][Y] < -256) {
 						// min possible value + overflow flag
 						ps2_mouse[0] |= 0x80;
-						ps2_mouse[2] = -128;
+						ps2_mouse[2] = 0;
 					} else if(mouse_pos[idx][Y] > 255) {
 						// max possible value + overflow flag
 						ps2_mouse[0] |= 0x80;
@@ -1849,6 +1858,8 @@ void user_io_poll() {
 						ps2_mouse[3] = 7;
 					} else
 						ps2_mouse[3] = mouse_pos[idx][Z];
+
+					ps2_mouse[3] &= 0x0f;
 
 					// collect movement info and send at predefined rate
 					if(!(ps2_mouse[0]==0x08 && ps2_mouse[1]==0 && ps2_mouse[2]==0 && ps2_mouse[3]==0) && user_io_dip_switch1())
@@ -2772,7 +2783,7 @@ void add_modifiers(uint8_t mod, uint16_t* keys_ps2)
 char user_io_key_remap(char *s, char action, int tag) {
 	if (action == INI_SAVE) return 0;
 	// s is a string containing two comma separated hex numbers
-	if((strlen(s) != 5) && (s[2]!=',')) {
+	if((strlen(s) != 5) || (s[2]!=',')) {
 		ini_parser_debugf("malformed entry %s", s);
 		return 0;
 	}

@@ -575,7 +575,7 @@ static void PKT_PlayAudio(unsigned char unit, unsigned int start, unsigned int e
 static void PKT_PlayAudioMSF(unsigned char *cmd, unsigned char unit)
 {
   hdd_debugf("IDE%d: PKT_PlayAudioMSF", unit);
-  unsigned int start = (cmd[2] == 0xff && cmd[3] == 0xff && cmd[5] == 0xff) ? cdrom.currentlba : MSF2LBA(cmd[3], cmd[4], cmd[5]);
+  unsigned int start = (cmd[3] == 0xff && cmd[4] == 0xff && cmd[5] == 0xff) ? cdrom.currentlba : MSF2LBA(cmd[3], cmd[4], cmd[5]);
   unsigned int end = MSF2LBA(cmd[6], cmd[7], cmd[8]);
   cdrom.audiostatus = AUDIO_NOSTAT;
   PKT_PlayAudio(unit, start, end);
@@ -671,7 +671,7 @@ static void PKT_SubChannel(unsigned char *cmd, unsigned char unit, unsigned shor
       // current position
       respsize = (cmd[2] & 0x40) ? 16 : 4;
       sector_buffer[4] = 0x01;
-      sector_buffer[5] = (1 << 4) | (toc.tracks[track-1].type == SECTOR_AUDIO ? 0 : 4);
+      sector_buffer[5] = (1 << 4) | (toc.tracks[track].type == SECTOR_AUDIO ? 0 : 4);
       sector_buffer[6] = track + 1;
       sector_buffer[7] = cdrom.currentlba >= toc.tracks[track].start ? 1 : 0; // TODO: support more than 1 indices
       unsigned int rellba = cdrom.currentlba - toc.tracks[track].start;
@@ -704,7 +704,7 @@ static void PKT_SubChannel(unsigned char *cmd, unsigned char unit, unsigned shor
     case 3:
       // ISRC
       respsize = 24;
-      sector_buffer[4] = 0x02;
+      sector_buffer[4] = 0x03;
       break;
     default:
       // reserved
@@ -1380,13 +1380,12 @@ static inline void ATA_ReadSectors(unsigned char* tfr, unsigned short sector, un
                 qspi_write_block(sector_buffer, 512*MIN(blocks, SECTOR_BUFFER_SIZE/512));
                 qspi_end();
               } else {
-#else
+#endif
               EnableFpga();
               spi8(CMD_IDE_DATA_WR); // write data command
               spi_n(0x00, 5);
               spi_write(sector_buffer, 512*MIN(blocks, SECTOR_BUFFER_SIZE/512));
               DisableFpga();
-#endif
 #ifdef HAVE_QSPI
               }
 #endif
@@ -1420,9 +1419,8 @@ static inline void ATA_WriteSectors(unsigned char* tfr, unsigned short sector, u
   WriteStatus(IDE_STATUS_REQ); // pio out (class 2) command type
   hdd_debugf("IDE%d: write %s, %d.%d.%d:%d, %d", unit, (lbamode ? "LBA" : "CHS"), cylinder, head, sector, lba, sector_count);
 
-  lba+=hdf[unit].offset;
   if (hdf[unit].type & HDF_FILE) {
-    HardFileSeek(&hdf[unit], (lba>-1) ? lba : 0);
+    HardFileSeek(&hdf[unit], (lba+hdf[unit].offset>-1) ? lba+hdf[unit].offset : 0);
   }
 
   while (sector_count) {
@@ -1453,7 +1451,7 @@ static inline void ATA_WriteSectors(unsigned char* tfr, unsigned short sector, u
       switch(hdf[unit].type) {
         case HDF_FILE | HDF_SYNTHRDB:
         case HDF_FILE:
-          if (f_size(&hdf[unit].idxfile->file) && (lba>-1)) {
+          if (f_size(&hdf[unit].idxfile->file) && (lba+hdf[unit].offset>-1)) {
             // Don't attempt to write to fake RDB
             f_write(&hdf[unit].idxfile->file, sector_buffer, 512*block_size, &bw);
           }
@@ -1464,7 +1462,7 @@ static inline void ATA_WriteSectors(unsigned char* tfr, unsigned short sector, u
         case HDF_CARDPART1:
         case HDF_CARDPART2:
         case HDF_CARDPART3:
-          disk_write(fs.pdrv, sector_buffer, lba, block_size);
+          disk_write(fs.pdrv, sector_buffer, lba+hdf[unit].offset, block_size);
           lba+=block_size;
           break;
       }
@@ -1797,8 +1795,8 @@ unsigned char GetHDFFileType(const char *filename)
         break;
       }
     }
+    f_close(&rdbfile);
   }
-  f_close(&rdbfile);
   return(res);
 }
 
