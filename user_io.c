@@ -2878,20 +2878,27 @@ unsigned char user_io_ext_idx(const char *name, const char* ext) {
 	return 0;
 }
 
+// enter an existing directory of the root, or stay in the root
+static char enter_dir(const char *dir) {
+	iprintf("Trying to open work dir \"%s\"\n", dir);
+	ChangeDirectoryName("/");
+	ChangeDirectoryName((unsigned char*)dir);
+	return GetDirectoryName()[1] != 0;
+}
+
+// Directory where the file selector starts: DIR= of the .arc file, or the directory of the
+// core. /<core name> is used if the core is in the root, or before it with CORE_NAME_DIR=1.
 void user_io_change_into_core_dir(void) {
 
 	if (arc_get_dirname()[0]) {
 		strcpy(s, "/");
 		strcat(s, arc_get_dirname());
-	} else if (!core_dir_is_root()) {
-		strcpy(s, core_dir);
-	} else {
-		// core in the root: subdir named after the core
-		user_io_create_config_name(s, 0, CONFIG_ROOT);
+		enter_dir(s);
+		return;
 	}
-	iprintf("Trying to open work dir \"%s\"\n", s);
-	ChangeDirectoryName(s);
-
+	if ((mist_cfg.core_name_dir || core_dir_is_root()) &&
+	    !user_io_create_config_name(s, 0, CONFIG_ROOT) && enter_dir(s)) return;
+	enter_dir(core_dir);
 }
 
 static char user_io_i2c_stat(unsigned char *data) {
