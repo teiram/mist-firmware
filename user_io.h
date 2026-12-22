@@ -247,6 +247,7 @@ void user_io_core_dir_from_name(void);
 void user_io_core_dir_from_ini(void);
 char user_io_find_core_file(char *path, const char *name);
 char user_io_find_config_name(char *s, const char *ext);
+char user_io_save_config_name(char *s, const char *ext);
 void user_io_digital_joystick(unsigned char, unsigned char);
 void user_io_digital_joystick_ext(unsigned char, uint32_t);
 void user_io_analog_joystick(unsigned char, char, char, char, char);

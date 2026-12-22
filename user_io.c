@@ -243,43 +243,51 @@ static char file_exists(const char *path) {
 	return 1;
 }
 
-// Full path of a file that can be in the directory of the core or in the root,
-// the first one has precedence. If the file does not exist, the path is in the directory
-// of the core, to create it there. 'path' has FF_LFN_BUF + 1 bytes. Returns 1 if the file exists.
-char user_io_find_core_file(char *path, const char *name) {
-	char in_core_dir = !core_dir_is_root() && strlen(core_dir) + strlen(name) + 1 <= FF_LFN_BUF;
-
-	if (in_core_dir) {
+// Full path of a file in the directory of the core. 'path' has FF_LFN_BUF + 1 bytes.
+static void core_file_path(char *path, const char *name) {
+	path[0] = 0;
+	if (!core_dir_is_root() && strlen(core_dir) + strlen(name) + 1 <= FF_LFN_BUF)
 		strcpy(path, core_dir);
-		strcat(path, "/");
+	strcat(path, "/");
+	strcat(path, name);
+}
+
+// Full path of a file that can be in the directory of the core or in the root,
+// the first one has precedence. Returns 1 if the file exists.
+char user_io_find_core_file(char *path, const char *name) {
+	core_file_path(path, name);
+	if (file_exists(path)) {
+		iprintf("Core file: %s\n", path);
+		return 1;
+	}
+	if (!core_dir_is_root()) {
+		strcpy(path, "/");
 		strcat(path, name);
 		if (file_exists(path)) {
-			iprintf("Core file: %s\n", path);
+			iprintf("Core file: %s (not in the core dir)\n", path);
 			return 1;
 		}
 	}
-	strcpy(path, "/");
-	strcat(path, name);
-	if (file_exists(path)) {
-		iprintf("Core file: %s%s\n", path, in_core_dir ? " (not in the core dir)" : "");
-		return 1;
-	}
-
-	if (in_core_dir) {
-		strcpy(path, core_dir);
-		strcat(path, "/");
-		strcat(path, name);
-	}
-	iprintf("Core file: %s not found\n", path);
+	iprintf("Core file: %s not found\n", name);
 	return 0;
 }
 
-// like user_io_create_config_name, but a file in the directory of the core has precedence
+// like user_io_create_config_name, but with the full path of the file to load,
+// from the directory of the core or from the root
 char user_io_find_config_name(char *s, const char *ext) {
 	char name[16+1+3+1];
 
 	if (user_io_create_config_name(name, ext, 0)) return 1;
 	user_io_find_core_file(s, name);
+	return 0;
+}
+
+// the same for the file to save, always in the directory of the core
+char user_io_save_config_name(char *s, const char *ext) {
+	char name[16+1+3+1];
+
+	if (user_io_create_config_name(name, ext, 0)) return 1;
+	core_file_path(s, name);
 	return 0;
 }
 
