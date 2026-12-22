@@ -929,6 +929,9 @@ unsigned char fpga_init(const char *name) {
   int loaded_from_usb = USB_LOAD_VAR;
   unsigned char ct;
 
+  // the core was selected in the current directory
+  user_io_set_core_dir(GetDirectoryName());
+
   // load the global MISTCFG.INI here
   // loading between the FPGA init and detect_core_type breaks with some SD-Cards. Reason unknown.
   virtual_joystick_remap_init(false);
