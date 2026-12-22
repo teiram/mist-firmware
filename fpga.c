@@ -960,6 +960,8 @@ unsigned char fpga_init(const char *name) {
   iprintf("ident = %x\n", ct);
 
   user_io_detect_core_type();
+  // loaded via JTAG: the name of the core is all we know
+  if (loaded_from_usb == USB_LOAD_VALUE) user_io_core_dir_from_name();
   user_io_init_core();
   mist_ini_parse();
   user_io_send_buttons(true);

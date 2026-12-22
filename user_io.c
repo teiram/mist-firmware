@@ -409,6 +409,20 @@ void user_io_detect_core_type() {
 	}
 }
 
+// enter an existing directory of the root, or stay in the root
+static char enter_dir(const char *dir) {
+	iprintf("Trying to open work dir \"%s\"\n", dir);
+	ChangeDirectoryName("/");
+	ChangeDirectoryName((unsigned char*)dir);
+	return GetDirectoryName()[1] != 0;
+}
+
+// Use /<core name>, if it exists, as the directory of the core
+void user_io_core_dir_from_name(void) {
+	if (core_type == CORE_TYPE_8BIT && !user_io_create_config_name(s, 0, CONFIG_ROOT) && enter_dir(s))
+		user_io_set_core_dir(s);
+}
+
 // Mount <core>.VHD or, without it, <core>.HD0-3. Returns 1 if there was any of them.
 static char user_io_mount_core_images(char flags) {
 	char found = 0;
@@ -2876,14 +2890,6 @@ unsigned char user_io_ext_idx(const char *name, const char* ext) {
 	}
 
 	return 0;
-}
-
-// enter an existing directory of the root, or stay in the root
-static char enter_dir(const char *dir) {
-	iprintf("Trying to open work dir \"%s\"\n", dir);
-	ChangeDirectoryName("/");
-	ChangeDirectoryName((unsigned char*)dir);
-	return GetDirectoryName()[1] != 0;
 }
 
 // Directory where the file selector starts: DIR= of the .arc file, or the directory of the
