@@ -482,7 +482,7 @@ static char GetMenuItem_8bit(uint8_t idx, char action, menu_item_t *item) {
 				FIL file;
 
 				if (!user_io_find_config_name(s, "RAM")) {
-					menu_debugf("Saving RAM file");
+					iprintf("Saving RAM to %s\n", s);
 					if (f_open(&file, s, FA_READ | FA_WRITE | FA_OPEN_ALWAYS) == FR_OK) {
 						data_io_file_rx(&file, -1, len);
 						f_close(&file);

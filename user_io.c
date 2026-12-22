@@ -228,7 +228,7 @@ void user_io_set_core_dir(const char *dir) {
 	strncpy(core_dir, dir, sizeof(core_dir));
 	core_dir[sizeof(core_dir)-1] = 0;
 	core_dir_from_ini = 0;
-	iprintf("Core directory: %s\n", core_dir);
+	iprintf("Core dir: %s\n", core_dir);
 }
 
 static char core_dir_is_root() {
@@ -253,17 +253,24 @@ char user_io_find_core_file(char *path, const char *name) {
 		strcpy(path, core_dir);
 		strcat(path, "/");
 		strcat(path, name);
-		if (file_exists(path)) return 1;
+		if (file_exists(path)) {
+			iprintf("Core file: %s\n", path);
+			return 1;
+		}
 	}
 	strcpy(path, "/");
 	strcat(path, name);
-	if (file_exists(path)) return 1;
+	if (file_exists(path)) {
+		iprintf("Core file: %s%s\n", path, in_core_dir ? " (not in the core dir)" : "");
+		return 1;
+	}
 
 	if (in_core_dir) {
 		strcpy(path, core_dir);
 		strcat(path, "/");
 		strcat(path, name);
 	}
+	iprintf("Core file: %s not found\n", path);
 	return 0;
 }
 
@@ -420,7 +427,6 @@ void user_io_detect_core_type() {
 
 // enter an existing directory of the root, or stay in the root
 static char enter_dir(const char *dir) {
-	iprintf("Trying to open work dir \"%s\"\n", dir);
 	ChangeDirectoryName("/");
 	ChangeDirectoryName((unsigned char*)dir);
 	return GetDirectoryName()[1] != 0;
@@ -428,8 +434,11 @@ static char enter_dir(const char *dir) {
 
 // Use /<core name>, if it exists, as the directory of the core
 void user_io_core_dir_from_name(void) {
+	iprintf("Core loaded via JTAG, using its name for the core dir\n");
 	if (core_type == CORE_TYPE_8BIT && !user_io_create_config_name(s, 0, CONFIG_ROOT) && enter_dir(s))
 		user_io_set_core_dir(s);
+	else
+		iprintf("No dir for the core, using the root\n");
 }
 
 // Use CORE_DIR of mist.ini, if it exists, as the directory of the core
@@ -445,11 +454,12 @@ void user_io_core_dir_from_ini(void) {
 	int len = strlen(dir);
 	while (len > 1 && dir[len-1] == '/') dir[--len] = 0;
 
+	iprintf("CORE_DIR in mist.ini: %s\n", dir);
 	if (enter_dir(dir) || !dir[1]) {
 		user_io_set_core_dir(dir);
 		core_dir_from_ini = 1;
 	} else {
-		iprintf("CORE_DIR %s not found\n", dir);
+		iprintf("CORE_DIR not found, ignored. Core dir: %s\n", core_dir);
 		enter_dir(core_dir);
 	}
 }
@@ -459,25 +469,31 @@ static char user_io_mount_core_images(char flags) {
 	char found = 0;
 
 	if(user_io_create_config_name(s, "VHD", flags | CONFIG_VHD)) return 0;
-	iprintf("Looking for %s\n", s);
 	if (!(core_features & FEAT_IDE0))
 		user_io_file_mount(s, 0);
-	if (user_io_is_mounted(0)) return 1;
+	if (user_io_is_mounted(0)) {
+		iprintf("Core image: %s in slot 0\n", s);
+		return 1;
+	}
 
 	// check for <core>.HD0/1 files
 	user_io_create_config_name(s, "HD0", flags | CONFIG_VHD);
 	for (int i = 0; i < SD_IMAGES; i++) {
 		s[strlen(s)-1] = '0'+i;
-		iprintf("Looking for %s\n", s);
 		if ((core_features & (FEAT_IDE0 << (2*i))) == (FEAT_IDE0_ATA << (2*i))) {
-			iprintf("IDE %d: ATA Hard Disk\n", i);
 			hardfiles[i].enabled = HDF_FILE;
 			strncpy(hardfiles[i].name, s, sizeof(hardfiles[0].name));
 			hardfiles[i].name[sizeof(hardfiles[0].name)-1] = 0;
-			if (OpenHardfile(i, false)) found = 1;
+			if (OpenHardfile(i, false)) {
+				iprintf("Core image: %s in IDE %d\n", s, i);
+				found = 1;
+			}
 		} else {
 			user_io_file_mount(s, i);
-			if (user_io_is_mounted(i)) found = 1;
+			if (user_io_is_mounted(i)) {
+				iprintf("Core image: %s in slot %d\n", s, i);
+				found = 1;
+			}
 		}
 	}
 	return found;
@@ -528,18 +544,22 @@ void user_io_init_core() {
 			}
 			for (char root = 0; root <= 1; root++) {
 				if (!user_io_create_config_name(s, ext, root)) {
-					iprintf("Looking for %s\n", s);
-					if (f_open(&file, s, FA_READ) == FR_OK) {
+					FRESULT res = f_open(&file, s, FA_READ);
+					if (res == FR_OK) {
+						iprintf("Core file: %s from %s\n", s, root ? "the root" : core_dir);
 						data_io_file_tx(&file, i, ext);
 						f_close(&file);
 						break;
 					}
+					if (res != FR_NO_FILE)
+						iprintf("Core file: error %d opening %s\n", res, s);
+					else if (!i && root)
+						iprintf("Core file: %s not found\n", s+1);
 				}
 			}
 		}
 
 		if(!user_io_find_config_name(s, "RAM")) {
-			iprintf("Looking for %s\n", s);
 			// check if there's a <core>.ram present, send it via index -1
 			if (f_open(&file, s, FA_READ) == FR_OK) {
 				data_io_file_tx(&file, -1, "RAM");
@@ -556,8 +576,11 @@ void user_io_init_core() {
 		}
 
 		// disk images: all from the directory of the core or, if it has none, all from the root
-		if (core_dir_is_root() || !user_io_mount_core_images(0))
-			user_io_mount_core_images(CONFIG_ROOT);
+		if (!core_dir_is_root() && user_io_mount_core_images(0)) {
+			iprintf("Core images: from %s, root not used\n", core_dir);
+		} else {
+			iprintf("Core images: %s\n", user_io_mount_core_images(CONFIG_ROOT) ? "from the root" : "none");
+		}
 
 		if (core_features & FEAT_IDE_MASK)
 			SendHDFCfg();
@@ -1016,7 +1039,7 @@ void user_io_file_mount(const unsigned char *name, unsigned char index) {
 			// build index for fast random access
 			IDXIndex(&sd_image[sd_index(index)]);
 		} else {
-			iprintf("error mounting %s (%d)\n", name, res);
+			if (res != FR_NO_FILE) iprintf("error mounting %s (%d)\n", name, res);
 			return;
 		}
 	} else {
@@ -2918,11 +2941,16 @@ void user_io_change_into_core_dir(void) {
 		strcpy(s, "/");
 		strcat(s, arc_get_dirname());
 		enter_dir(s);
+		iprintf("File selector: %s (DIR in the arc file)\n", GetDirectoryName());
 		return;
 	}
 	if (!core_dir_from_ini && (mist_cfg.core_name_dir || core_dir_is_root()) &&
-	    !user_io_create_config_name(s, 0, CONFIG_ROOT) && enter_dir(s)) return;
+	    !user_io_create_config_name(s, 0, CONFIG_ROOT) && enter_dir(s)) {
+		iprintf("File selector: %s (core name)\n", GetDirectoryName());
+		return;
+	}
 	enter_dir(core_dir);
+	iprintf("File selector: %s (core dir)\n", GetDirectoryName());
 }
 
 static char user_io_i2c_stat(unsigned char *data) {
