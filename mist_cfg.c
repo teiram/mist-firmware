@@ -182,3 +182,27 @@ const ini_cfg_t mist_ini_cfg = {
   (int)(sizeof(mist_ini_sections) / sizeof(ini_section_t)),
   (int)(sizeof(mist_ini_vars)     / sizeof(ini_var_t))
 };
+
+// CORE_DIR is read before the rest, as it is needed to load the files of the core
+static char core_dir[64];
+
+static const ini_var_t core_dir_ini_vars[] = {
+  {"CORE_DIR", (void*)core_dir, STRING, 0, sizeof(core_dir) - 1, 1}
+};
+
+static const ini_cfg_t core_dir_ini_cfg = {
+  "/MIST.INI",
+  mist_ini_sections,
+  core_dir_ini_vars,
+  (int)(sizeof(mist_ini_sections) / sizeof(ini_section_t)),
+  (int)(sizeof(core_dir_ini_vars) / sizeof(ini_var_t))
+};
+
+//// mist_ini_core_dir() ////
+// CORE_DIR of the core in use, empty if there is none
+const char *mist_ini_core_dir()
+{
+  core_dir[0] = 0;
+  ini_parse(&core_dir_ini_cfg, user_io_get_core_name(), 0);
+  return core_dir;
+}
