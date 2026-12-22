@@ -45,7 +45,7 @@ static char settings_setup(ini_cfg_t *ini, char global) {
 		ini->filename = "/MISTCFG.INI";
 	} else {
 		if(user_io_core_type() == CORE_TYPE_8BIT &&
-		   !user_io_create_config_name(s, "CFG", CONFIG_ROOT)) {
+		   !user_io_find_config_name(s, "CFG")) {
 			ini->filename = s;
 		} else {
 			return 0;

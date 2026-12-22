@@ -220,6 +220,51 @@ char user_io_create_config_name(char *s, const char *ext, char flags) {
 	return 1;
 }
 
+// directory of the core (.rbf or .arc) in use, "/" if it is the root
+static char core_dir[FF_LFN_BUF + 1] = "/";
+
+void user_io_set_core_dir(const char *dir) {
+	strncpy(core_dir, dir, sizeof(core_dir));
+	core_dir[sizeof(core_dir)-1] = 0;
+	iprintf("Core directory: %s\n", core_dir);
+}
+
+static char core_dir_is_root() {
+	return !core_dir[0] || !core_dir[1];
+}
+
+static char file_exists(const char *path) {
+	FIL file;
+
+	if (f_open(&file, path, FA_READ) != FR_OK) return 0;
+	f_close(&file);
+	return 1;
+}
+
+// Full path of a file that can be in the directory of the core or in the root,
+// the first one has precedence. If the file does not exist, the path is in the root.
+// 'path' has FF_LFN_BUF + 1 bytes. Returns 1 if the file exists.
+char user_io_find_core_file(char *path, const char *name) {
+	if (!core_dir_is_root() && strlen(core_dir) + strlen(name) + 1 <= FF_LFN_BUF) {
+		strcpy(path, core_dir);
+		strcat(path, "/");
+		strcat(path, name);
+		if (file_exists(path)) return 1;
+	}
+	strcpy(path, "/");
+	strcat(path, name);
+	return file_exists(path);
+}
+
+// like user_io_create_config_name, but a file in the directory of the core has precedence
+char user_io_find_config_name(char *s, const char *ext) {
+	char name[16+1+3+1];
+
+	if (user_io_create_config_name(name, ext, 0)) return 1;
+	user_io_find_core_file(s, name);
+	return 0;
+}
+
 char user_io_is_8bit_with_config_string() {
 	return core_type_8bit_with_config_string;
 }
@@ -362,6 +407,35 @@ void user_io_detect_core_type() {
 	}
 }
 
+// Mount <core>.VHD or, without it, <core>.HD0-3. Returns 1 if there was any of them.
+static char user_io_mount_core_images(char flags) {
+	char found = 0;
+
+	if(user_io_create_config_name(s, "VHD", flags | CONFIG_VHD)) return 0;
+	iprintf("Looking for %s\n", s);
+	if (!(core_features & FEAT_IDE0))
+		user_io_file_mount(s, 0);
+	if (user_io_is_mounted(0)) return 1;
+
+	// check for <core>.HD0/1 files
+	user_io_create_config_name(s, "HD0", flags | CONFIG_VHD);
+	for (int i = 0; i < SD_IMAGES; i++) {
+		s[strlen(s)-1] = '0'+i;
+		iprintf("Looking for %s\n", s);
+		if ((core_features & (FEAT_IDE0 << (2*i))) == (FEAT_IDE0_ATA << (2*i))) {
+			iprintf("IDE %d: ATA Hard Disk\n", i);
+			hardfiles[i].enabled = HDF_FILE;
+			strncpy(hardfiles[i].name, s, sizeof(hardfiles[0].name));
+			hardfiles[i].name[sizeof(hardfiles[0].name)-1] = 0;
+			if (OpenHardfile(i, false)) found = 1;
+		} else {
+			user_io_file_mount(s, i);
+			if (user_io_is_mounted(i)) found = 1;
+		}
+	}
+	return found;
+}
+
 void user_io_init_core() {
 	if(core_type == CORE_TYPE_8BIT) {
 
@@ -372,7 +446,7 @@ void user_io_init_core() {
 		UINT br;
 		// try to load config
 
-		if(!user_io_create_config_name(s, "CFG", CONFIG_ROOT)) {
+		if(!user_io_find_config_name(s, "CFG")) {
 			iprintf("Loading config %s\n", s);
 
 			if (f_open(&file, s, FA_READ) == FR_OK)  {
@@ -417,7 +491,7 @@ void user_io_init_core() {
 			}
 		}
 
-		if(!user_io_create_config_name(s, "RAM", CONFIG_ROOT)) {
+		if(!user_io_find_config_name(s, "RAM")) {
 			iprintf("Looking for %s\n", s);
 			// check if there's a <core>.ram present, send it via index -1
 			if (f_open(&file, s, FA_READ) == FR_OK) {
@@ -434,31 +508,10 @@ void user_io_init_core() {
 			}
 		}
 
-		// check if there's a <core>.vhd present
-		if(!user_io_create_config_name(s, "VHD", CONFIG_ROOT | CONFIG_VHD)) {
-			iprintf("Looking for %s\n", s);
-			if (!(core_features & FEAT_IDE0))
-				 user_io_file_mount(s, 0);
+		// disk images: all from the directory of the core or, if it has none, all from the root
+		if (core_dir_is_root() || !user_io_mount_core_images(0))
+			user_io_mount_core_images(CONFIG_ROOT);
 
-			if (!user_io_is_mounted(0)) {
-				// check for <core>.HD0/1 files
-				if(!user_io_create_config_name(s, "HD0", CONFIG_ROOT | CONFIG_VHD)) {
-					for (int i = 0; i < SD_IMAGES; i++) {
-						s[strlen(s)-1] = '0'+i;
-						iprintf("Looking for %s\n", s);
-						if ((core_features & (FEAT_IDE0 << (2*i))) == (FEAT_IDE0_ATA << (2*i))) {
-							iprintf("IDE %d: ATA Hard Disk\n", i);
-							hardfiles[i].enabled = HDF_FILE;
-							strncpy(hardfiles[i].name, s, sizeof(hardfiles[0].name));
-							hardfiles[i].name[sizeof(hardfiles[0].name)-1] = 0;
-							OpenHardfile(i, false);
-						} else {
-							user_io_file_mount(s, i);
-						}
-					}
-				}
-			}
-		}
 		if (core_features & FEAT_IDE_MASK)
 			SendHDFCfg();
 
@@ -2814,10 +2867,12 @@ void user_io_change_into_core_dir(void) {
 	if (arc_get_dirname()[0]) {
 		strcpy(s, "/");
 		strcat(s, arc_get_dirname());
+	} else if (!core_dir_is_root()) {
+		strcpy(s, core_dir);
 	} else {
+		// core in the root: subdir named after the core
 		user_io_create_config_name(s, 0, CONFIG_ROOT);
 	}
-	// try to change into subdir named after the core
 	iprintf("Trying to open work dir \"%s\"\n", s);
 	ChangeDirectoryName(s);
 
