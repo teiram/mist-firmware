@@ -244,10 +244,12 @@ static char file_exists(const char *path) {
 }
 
 // Full path of a file that can be in the directory of the core or in the root,
-// the first one has precedence. If the file does not exist, the path is in the root.
-// 'path' has FF_LFN_BUF + 1 bytes. Returns 1 if the file exists.
+// the first one has precedence. If the file does not exist, the path is in the directory
+// of the core, to create it there. 'path' has FF_LFN_BUF + 1 bytes. Returns 1 if the file exists.
 char user_io_find_core_file(char *path, const char *name) {
-	if (!core_dir_is_root() && strlen(core_dir) + strlen(name) + 1 <= FF_LFN_BUF) {
+	char in_core_dir = !core_dir_is_root() && strlen(core_dir) + strlen(name) + 1 <= FF_LFN_BUF;
+
+	if (in_core_dir) {
 		strcpy(path, core_dir);
 		strcat(path, "/");
 		strcat(path, name);
@@ -255,7 +257,14 @@ char user_io_find_core_file(char *path, const char *name) {
 	}
 	strcpy(path, "/");
 	strcat(path, name);
-	return file_exists(path);
+	if (file_exists(path)) return 1;
+
+	if (in_core_dir) {
+		strcpy(path, core_dir);
+		strcat(path, "/");
+		strcat(path, name);
+	}
+	return 0;
 }
 
 // like user_io_create_config_name, but a file in the directory of the core has precedence
