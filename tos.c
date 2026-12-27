@@ -1787,8 +1787,7 @@ static char tos_getmenuitem(uint8_t idx, char action, menu_item_t *item) {
 					}
 					break;
 				case 25: {
-					unsigned long chipset = (tos_system_ctrl() >> 23)+1;
-					if(chipset == 4) chipset = 0;
+					unsigned long chipset = ((tos_system_ctrl() >> 23)+1)&3;
 					tos_update_sysctrl(tos_system_ctrl() & ~(TOS_CONTROL_STE | TOS_CONTROL_MSTE) |
 						 (chipset << 23));
 					}
