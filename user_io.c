@@ -51,6 +51,7 @@ unsigned char key_remap_table[MAX_REMAP][2];
 #define BREAK  0x8000
 
 static char umounted; // 1st image is file or direct SD?
+static char raw_sd_allowed; // the core has asked for the SD card configuration, so it can access the card directly
 static char raw_sd_used; // the core has accessed the raw SD card (no image in slot 0) since it was loaded
 static char cache_buffer[1024];
 static uint8_t buffer_drive_index = 0;
@@ -154,6 +155,7 @@ void user_io_reset() {
 	// no sd card image selected, SD card accesses will go directly
 	// to the card (first slot, and only until the first unmount)
 	umounted = 0;
+	raw_sd_allowed = 0;
 	toc.valid = 0;
 	sd_image[0].valid = 0;
 	sd_image[1].valid = 0;
@@ -328,6 +330,8 @@ static void user_io_read_core_features() {
 	if (core_features & FEAT_PS2REP) ps2_typematic_rate = 0x08;
 }
 
+static void user_io_sd_check_config_request(void);
+
 void user_io_detect_core_type() {
 	core_name[0] = 0;
 	raw_sd_used = 0;
@@ -378,6 +382,9 @@ void user_io_detect_core_type() {
 
 		// send core variant first to allow the FPGA choosing the config string
 		user_io_send_core_mod();
+
+		// the request for the SD card config is only visible until the config is sent
+		user_io_sd_check_config_request();
 
 		// forward SD card config to core in case it uses the local
 		// SD card implementation
@@ -779,6 +786,19 @@ static uint8_t user_io_sd_get_status(uint32_t *lba, uint8_t *drive_index, uint8_
 	if(lba) *lba = s;
 
 	return c;
+}
+
+// only the cores with an SD card inside (sd_conf) can access the card directly
+static void user_io_sd_check_config_request(void) {
+	uint32_t lba;
+	uint8_t drive_index, blksz, blocks;
+	uint8_t c = user_io_sd_get_status(&lba, &drive_index, &blksz, &blocks);
+	uint8_t api_sgn = c & 0xf0;
+
+	if ((api_sgn == 0x50 || api_sgn == 0x60 || api_sgn == 0x80) && (c & 0x08)) {
+		iprintf("Direct access to the SD card allowed\n");
+		raw_sd_allowed = 1;
+	}
 }
 
 // read 8 bit keyboard LEDs status from FPGA
@@ -1428,10 +1448,12 @@ static bool user_io_read_sd(uint8_t drive_index, uint8_t *buffer, uint8_t buffer
 				if (res != FR_OK) memset(buffer, 0, btr);
 				retval = (res == FR_OK);
 			}
-		} else if (!drive_index && !umounted) {
+		} else if (!drive_index && !umounted && (raw_sd_allowed || (core_features & FEAT_SD_READ))) {
 			raw_sd_used = 1;
 			disk_read(fs.pdrv, buffer, lba, blockstoread << blksz);
 			retval = true;
+		} else {
+			memset(buffer, 0, blockstoread << (9+blksz));
 		}
 		if (sendtofpga) {
 			spi_write(buffer, blockstoread<<(9+blksz));
@@ -1745,6 +1767,15 @@ void user_io_poll() {
 		uint8_t blocks;
 		uint8_t c = user_io_sd_get_status(&lba, &drive_index, &blksz, &blocks);
 
+		// the request is not synchronised to the SPI clock: take it only when it reads the same twice
+		if(c & 0x03) {
+			uint32_t lba2;
+			uint8_t drive_index2, blksz2, blocks2;
+			uint8_t c2 = user_io_sd_get_status(&lba2, &drive_index2, &blksz2, &blocks2);
+			if(c2 != c || lba2 != lba || drive_index2 != drive_index || blksz2 != blksz || blocks2 != blocks)
+				c = 0; // try again in the next poll
+		}
+
 		// valid sd commands start with "5x" (old API), or "6x" (new API)
 		// to avoid problems with cores that don't implement this command
 		if((c & 0xf0) == 0x50 || (c & 0xf0) == 0x60 || (c & 0xf0) == 0x80) {
@@ -1759,6 +1790,7 @@ void user_io_poll() {
 			// check if core requests configuration
 			if(c & 0x08) {
 				iprintf("core requests SD config\n");
+				raw_sd_allowed = 1;
 				user_io_sd_set_config();
 			}
 
@@ -1827,7 +1859,7 @@ void user_io_poll() {
 									iprintf("Error %d writing the image %d (lba: %lu)\n", res, drive_index, (unsigned long)lba);
 								}
 							}
-						} else if (!drive_index && !umounted) {
+						} else if (!drive_index && !umounted && raw_sd_allowed) {
 							raw_sd_used = 1;
 							disk_write(fs.pdrv, sector_buffer, lba, blockstowrite << blksz);
 						}
