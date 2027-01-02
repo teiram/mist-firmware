@@ -18,7 +18,7 @@
 /  and optional writing functions as well. */
 
 
-#ifdef CONFIG_HAVE_ETH
+#if defined(CONFIG_HAVE_ETH) || defined(FATFS_FULL_API)
 #define FF_FS_MINIMIZE	0   /* the FTP server needs f_stat/f_unlink/f_mkdir/f_rename/f_truncate */
 #else
 #define FF_FS_MINIMIZE	1
@@ -49,7 +49,11 @@
 /* This option switches f_expand function. (0:Disable or 1:Enable) */
 
 
+#ifdef FATFS_FULL_API
+#define FF_USE_CHMOD	1
+#else
 #define FF_USE_CHMOD	0
+#endif
 /* This option switches attribute manipulation functions, f_chmod() and f_utime().
 /  (0:Disable or 1:Enable) Also FF_FS_READONLY needs to be 0 to enable this option. */
 
