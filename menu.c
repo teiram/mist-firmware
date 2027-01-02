@@ -79,6 +79,7 @@ static const char *dialog_helptext;
 static unsigned char dialog_errorcode;
 static unsigned char dialog_menusub;
 static unsigned char dialog_autoclose;
+static unsigned char dialog_parent; // where to go after the dialog
 
 static unsigned char menustate = MENU_NONE1;
 static unsigned char parentstate;
@@ -1811,7 +1812,7 @@ void HandleUI(void)
 			if (select ||
 			  !(dialog_options & (MENU_DIALOG_OK | MENU_DIALOG_YESNO | MENU_DIALOG_TIMER)) ||
 			  ((dialog_options & MENU_DIALOG_TIMER) && CheckTimer(menu_timer))) {
-				menustate = parentstate = dialog_autoclose ? MENU_NONE1 : MENU_NG;
+				menustate = parentstate = dialog_autoclose ? MENU_NONE1 : dialog_parent;
 				helptext = dialog_helptext; // restore helptext
 				if(dialog_callback) dialog_callback(menusub);
 				menusub = dialog_menusub;
@@ -1987,9 +1988,13 @@ void DialogBox(const char *message, char options, menu_dialog_t callback) {
 	dialog_text = message;
 	dialog_options = options;
 	dialog_callback = callback;
-	dialog_helptext = helptext;
 	dialog_errorcode = 0;
-	dialog_menusub = menusub;
+	// a dialog over another one returns to the same place
+	if (menustate != MENU_DIALOG1 && menustate != MENU_DIALOG2) {
+		dialog_helptext = helptext;
+		dialog_menusub = menusub;
+		dialog_parent = (menustate >= MENU_FILE_SELECT && menustate <= MENU_FILE_SELECT2) ? MENU_FILE_SELECT : MENU_NG;
+	}
 	dialog_autoclose = !user_io_osd_is_visible();
 	helptext = helptexts[HELPTEXT_NONE];
 	menusub = 0;
