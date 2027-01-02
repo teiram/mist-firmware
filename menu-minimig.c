@@ -810,10 +810,15 @@ page_keys:
 					uint8_t hdf_idx = (t_ide_idx << 1) + (idx == 11);
 					if(config.hardfile[hdf_idx].enabled==HDF_FILE) {
 						config.hardfile[hdf_idx].enabled|=HDF_SYNTHRDB;
+#ifdef SD_NO_RAW_ACCESS
+					// without the options of the SD card
+					} else if(config.hardfile[hdf_idx].enabled==(HDF_FILE|HDF_SYNTHRDB)) {
+#else
 					} else if(config.hardfile[hdf_idx].enabled==(HDF_FILE|HDF_SYNTHRDB)) {
 						config.hardfile[hdf_idx].enabled&=~HDF_SYNTHRDB;
 						config.hardfile[hdf_idx].enabled +=1;
 					} else if(config.hardfile[hdf_idx].enabled==(HDF_CARDPART0+partitioncount)) {
+#endif
 						// only one CDROM is supported, so check if already choosen
 						if (config.hardfile[0].enabled != HDF_CDROM &&
 						    config.hardfile[1].enabled != HDF_CDROM &&

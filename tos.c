@@ -215,6 +215,9 @@ void mist_memory_set(char data, unsigned long words) {
 
 // enable direct sd card access on acsi0
 void tos_set_direct_hdd(char on) {
+#ifdef SD_NO_RAW_ACCESS
+  on = 0;
+#endif
   config.sd_direct = on;
 
   if(on) {
@@ -1357,6 +1360,9 @@ void tos_config_load(char slot) {
     }
     f_close(&file);
   }
+#ifdef SD_NO_RAW_ACCESS
+  config.sd_direct = 0;
+#endif
 }
 
 // save configuration

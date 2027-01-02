@@ -330,7 +330,9 @@ static void user_io_read_core_features() {
 	if (core_features & FEAT_PS2REP) ps2_typematic_rate = 0x08;
 }
 
+#ifndef SD_NO_RAW_ACCESS
 static void user_io_sd_check_config_request(void);
+#endif
 
 void user_io_detect_core_type() {
 	core_name[0] = 0;
@@ -383,8 +385,10 @@ void user_io_detect_core_type() {
 		// send core variant first to allow the FPGA choosing the config string
 		user_io_send_core_mod();
 
+#ifndef SD_NO_RAW_ACCESS
 		// the request for the SD card config is only visible until the config is sent
 		user_io_sd_check_config_request();
+#endif
 
 		// forward SD card config to core in case it uses the local
 		// SD card implementation
@@ -788,6 +792,7 @@ static uint8_t user_io_sd_get_status(uint32_t *lba, uint8_t *drive_index, uint8_
 	return c;
 }
 
+#ifndef SD_NO_RAW_ACCESS
 // only the cores with an SD card inside (sd_conf) can access the card directly
 static void user_io_sd_check_config_request(void) {
 	uint32_t lba;
@@ -800,6 +805,7 @@ static void user_io_sd_check_config_request(void) {
 		raw_sd_allowed = 1;
 	}
 }
+#endif
 
 // read 8 bit keyboard LEDs status from FPGA
 static uint8_t user_io_kbdled_get_status(void) {
@@ -1790,7 +1796,9 @@ void user_io_poll() {
 			// check if core requests configuration
 			if(c & 0x08) {
 				iprintf("core requests SD config\n");
+#ifndef SD_NO_RAW_ACCESS
 				raw_sd_allowed = 1;
+#endif
 				user_io_sd_set_config();
 			}
 

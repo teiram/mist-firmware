@@ -1722,6 +1722,11 @@ unsigned char OpenHardfile(unsigned char unit, bool amiga)
 {
   hdf[unit].idxfile = &sd_image[unit];
 
+#ifdef SD_NO_RAW_ACCESS
+  if (hardfile[unit]->enabled >= HDF_CARD && hardfile[unit]->enabled <= HDF_CARDPART3)
+    hardfile[unit]->enabled = HDF_DISABLED;
+#endif
+
   switch(hardfile[unit]->enabled) {
     case HDF_FILE | HDF_SYNTHRDB:
     case HDF_FILE:
